@@ -17,9 +17,13 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+/**
+ * Honest bell-curve scorer: typical/average deviation lands around 50-65,
+ * strong alignment reaches 72-84, rare top-tier hits 85-92, weak drops into 30s-40s.
+ */
 function ratioScore(value: number, ideal: number, tolerance: number): number {
   const err = Math.abs(value - ideal) / tolerance;
-  return clamp(Math.round(94 - err * 24), 48, 96);
+  return clamp(Math.round(86 - err * 36), 28, 92);
 }
 
 /** Rotate every landmark around the midpoint between the eyes so head roll doesn't skew tilt/symmetry. */
@@ -151,7 +155,7 @@ export function computeFaceMetrics(
     symPenalty += dxDiff + dyDiff;
   }
   const avgSymErr = symPenalty / symPairs.length;
-  const symmetry = clamp(Math.round(97 - avgSymErr * 220), 54, 96);
+  const symmetry = clamp(Math.round(90 - avgSymErr * 340), 30, 93);
 
   const heightToCheek = faceHeight / cheekWidth;
   const jawToCheek = jawWidth / cheekWidth;
@@ -176,56 +180,54 @@ export function computeFaceMetrics(
 
   const idealJawRatio = gender === 'male' ? 0.84 : 0.77;
   const jawline = clamp(
-    Math.round(ratioScore(jawToCheek, idealJawRatio, 0.16) * 0.65 + symmetry * 0.35),
-    52,
-    95,
+    Math.round(ratioScore(jawToCheek, idealJawRatio, 0.14) * 0.65 + symmetry * 0.35),
+    30,
+    92,
   );
 
   const cheekProminence = cheekWidth / Math.max((foreheadWidth + jawWidth) / 2, 1e-4);
   const cheekbones = clamp(
-    Math.round(ratioScore(cheekProminence, 1.13, 0.14) * 0.6 + symmetry * 0.4),
-    54,
-    95,
+    Math.round(ratioScore(cheekProminence, 1.13, 0.13) * 0.6 + symmetry * 0.4),
+    30,
+    92,
   );
 
-  const skinQuality = clamp(Math.round(skin.skinScore), 50, 96);
+  const skinQuality = clamp(Math.round(skin.skinScore), 28, 92);
 
   const sixthScore =
     gender === 'male'
       ? clamp(
           Math.round(
-            ratioScore(jawToCheek, 0.86, 0.18) * 0.45 +
-              ratioScore(browEyeRatio, 0.34, 0.18) * 0.3 +
-              ratioScore(chinToJaw, 0.56, 0.16) * 0.25,
+            ratioScore(jawToCheek, 0.86, 0.15) * 0.45 +
+              ratioScore(browEyeRatio, 0.34, 0.15) * 0.3 +
+              ratioScore(chinToJaw, 0.56, 0.14) * 0.25,
           ),
-          54,
-          96,
+          30,
+          92,
         )
       : clamp(
           Math.round(
             symmetry * 0.45 +
-              ratioScore(thirdRatio, 0.98, 0.22) * 0.3 +
-              ratioScore(eyeAspect, 0.38, 0.14) * 0.25,
+              ratioScore(thirdRatio, 0.98, 0.2) * 0.3 +
+              ratioScore(eyeAspect, 0.38, 0.13) * 0.25,
           ),
-          56,
-          96,
+          30,
+          92,
         );
 
-  const overall = clamp(
-    Math.round(
-      symmetry * 0.22 +
-        jawline * 0.22 +
-        cheekbones * 0.18 +
-        skinQuality * 0.2 +
-        sixthScore * 0.18,
-    ),
-    55,
-    94,
-  );
+  // Pull geometric baseline gently toward a realistic real-world distribution (avg ~55-64)
+  const rawOverall =
+    symmetry * 0.22 +
+    jawline * 0.22 +
+    cheekbones * 0.18 +
+    skinQuality * 0.2 +
+    sixthScore * 0.18;
+  const overall = clamp(Math.round(rawOverall - 4), 28, 91);
 
-  const skinHeadroom = Math.max(0, 92 - skinQuality) * 0.28;
-  const jawHeadroom = Math.max(0, 90 - jawline) * 0.18;
-  const potential = clamp(Math.round(overall + Math.max(4, skinHeadroom + jawHeadroom)), overall + 3, 97);
+  const skinHeadroom = Math.max(0, 86 - skinQuality) * 0.24;
+  const jawHeadroom = Math.max(0, 84 - jawline) * 0.16;
+  const realisticGain = clamp(Math.round(4 + skinHeadroom + jawHeadroom), 4, 16);
+  const potential = clamp(overall + realisticGain, overall + 4, 94);
 
   const canthalTilt =
     canthalTiltDeg >= 2.2

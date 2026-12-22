@@ -1,9 +1,10 @@
 import type { ScanResult } from '../types';
 
 function scoreColor(score: number): string {
-  if (score >= 80) return '#22c55e';
-  if (score >= 72) return '#a3e635';
-  return '#f59e0b';
+  if (score >= 75) return '#22c55e';
+  if (score >= 60) return '#a3e635';
+  if (score >= 45) return '#f59e0b';
+  return '#ef4444';
 }
 
 function drawRoundedRect(

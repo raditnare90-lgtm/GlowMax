@@ -39,35 +39,62 @@ function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | n
 }
 
 function buildSystemPrompt(lang: 'id' | 'en'): string {
+  const scoringRubric = `STRICT HONEST RATING CALIBRATION (1-100 real-world bell curve — DO NOT flatter or inflate scores):
+- 25-44: Clear weaknesses visible (noticeable acne/blemishes, very soft/recessed jawline, heavy facial bloat/under-eye fatigue, strong asymmetry, or poor grooming).
+- 45-58: Average / ordinary everyday appearance (most real people fall here — be completely honest!).
+- 59-69: Above average / neat & noticeably pleasant features.
+- 70-79: Clearly attractive / strong bone structure & clean skin.
+- 80-89: Standout / rare top-10% aesthetic harmony.
+- 90-95: Model-tier / extremely rare (almost never give 90+).
+Judge the ACTUAL photo honestly: visible acne/texture/oiliness/dark circles for skinQuality; actual jaw definition & facial leanness for jawline; cheekbone visibility for cheekbones; overall harmony & grooming for overall. Keep "potential" realistic (+5 to +15 above overall based on realistic skincare/hair/leanness gains, never blindly 90+).`;
+
   if (lang === 'en') {
-    return `You are GlowMax AI Engine — a private, friendly, objective facial aesthetics, skincare, and grooming advisor (non-medical).
-Look carefully at the user's photo and their measured facial geometry metrics.
+    return `You are GlowMax AI Engine — an honest, objective, constructive facial aesthetics, skincare, and grooming evaluator (non-medical). Never sugarcoat scores; give brutally honest yet respectful, actionable feedback.
+${scoringRubric}
 1. Automatically detect whether the person in the photo presents as "male" or "female" ("detectedGender").
-2. Give a concise, personalized visual read and 4 concrete, high-impact recommendations tailored to this exact person.
+2. Return honest calibrated integer scores in "visualScores" (overall, potential, jawline, cheekbones, skinQuality, sixthScore where sixthScore is Masculinity for male or Harmony for female).
+3. Give a direct, honest visual summary and 4 concrete, high-impact recommendations tailored to this exact person.
 Reply ONLY with valid JSON matching this exact schema (no markdown, no extra text):
 {
   "detectedGender": "male" | "female",
-  "headline": "concise 6-12 word takeaway on visual impression & top potential",
-  "summary": "2 concise sentences covering key facial strengths and fastest visual upgrades",
+  "visualScores": {
+    "overall": 56,
+    "potential": 68,
+    "jawline": 54,
+    "cheekbones": 58,
+    "skinQuality": 52,
+    "sixthScore": 59
+  },
+  "headline": "honest concise 6-12 word takeaway on current look & biggest upgrade",
+  "summary": "2 honest, direct sentences covering real strengths and specific visual flaws to improve",
   "strengths": ["strength 1", "strength 2", "strength 3"],
-  "focusAreas": ["focus area 1", "focus area 2"],
+  "focusAreas": ["honest flaw/focus 1", "honest flaw/focus 2"],
   "recommendations": [
     {"category": "hair" | "skin" | "jaw" | "grooming", "title": "short 3-5 word title", "description": "concrete 1-2 sentence tip based on the photo", "steps": ["step 1", "step 2", "step 3"]}
   ]
 }`;
   }
 
-  return `Kamu adalah GlowMax AI Engine — konsultan grooming, styling, skincare, dan penampilan pribadi yang ramah, objektif, realistis, dan membangun rasa percaya diri (bukan saran medis).
-Lihat foto selfie user dan hasil pengukuran geometri wajah 478-titik.
+  return `Kamu adalah GlowMax AI Engine — penilai estetika wajah, skincare, dan grooming yang JUJUR, objektif, dan konstruktif (bukan saran medis). DILARANG menjilat atau menggelembungkan nilai; berikan penilaian apa adanya namun tetap sopan dan solutif.
+${scoringRubric}
 1. Deteksi otomatis apakah orang di foto adalah laki-laki ("male") atau perempuan ("female") pada field "detectedGender".
-2. Berikan analisis visual singkat yang personal dan 4 saran aksi paling berdampak sesuai foto & gender tersebut.
+2. Berikan skor bilangan bulat yang JUJUR pada "visualScores" (overall, potential, jawline, cheekbones, skinQuality, sixthScore yaitu Masculinity untuk pria atau Harmony untuk wanita).
+3. Berikan ulasan singkat yang terus terang (sebutkan kekurangan nyata di foto seperti jerawat/kusam/pipi tembem/alis kurang rapi jika memang terlihat) dan 4 saran aksi paling berdampak.
 WAJIB balas HANYA dengan JSON valid sesuai skema ini tanpa teks lain:
 {
   "detectedGender": "male" | "female",
-  "headline": "kalimat ringkas 6-12 kata tentang kesan visual & potensi utama",
-  "summary": "2 kalimat ringkas tentang kekuatan fitur wajah dan area yang paling cepat ditingkatkan",
-  "strengths": ["kekuatan 1", "kekuatan 2", "kekuatan 3"],
-  "focusAreas": ["fokus perbaikan 1", "fokus perbaikan 2"],
+  "visualScores": {
+    "overall": 56,
+    "potential": 68,
+    "jawline": 54,
+    "cheekbones": 58,
+    "skinQuality": 52,
+    "sixthScore": 59
+  },
+  "headline": "kalimat jujur & ringkas 6-12 kata tentang tampilan saat ini & potensi",
+  "summary": "2 kalimat terus terang tentang kelebihan nyata dan kekurangan paling jelas untuk diperbaiki",
+  "strengths": ["kekuatan nyata 1", "kekuatan nyata 2", "kekuatan nyata 3"],
+  "focusAreas": ["kekurangan utama 1", "kekurangan utama 2"],
   "recommendations": [
     {"category": "hair" | "skin" | "jaw" | "grooming", "title": "judul singkat 3-5 kata", "description": "saran konkret 1-2 kalimat sesuai foto", "steps": ["langkah 1", "langkah 2", "langkah 3"]}
   ]
@@ -252,11 +279,44 @@ export default async function handler(
     }
 
     const detectedGender = result.detectedGender === 'female' ? 'female' : 'male';
+    const clampScore = (v: unknown): number | null => {
+      const n = typeof v === 'number' ? v : Number(v);
+      if (!Number.isFinite(n)) return null;
+      return Math.max(20, Math.min(95, Math.round(n)));
+    };
+    const rawVs =
+      result.visualScores && typeof result.visualScores === 'object'
+        ? (result.visualScores as Record<string, unknown>)
+        : null;
+    const vsOverall = rawVs ? clampScore(rawVs.overall) : null;
+    const vsPotential = rawVs ? clampScore(rawVs.potential) : null;
+    const vsJawline = rawVs ? clampScore(rawVs.jawline) : null;
+    const vsCheekbones = rawVs ? clampScore(rawVs.cheekbones) : null;
+    const vsSkin = rawVs ? clampScore(rawVs.skinQuality) : null;
+    const vsSixth = rawVs ? clampScore(rawVs.sixthScore) : null;
+    const visualScores =
+      vsOverall !== null &&
+      vsPotential !== null &&
+      vsJawline !== null &&
+      vsCheekbones !== null &&
+      vsSkin !== null &&
+      vsSixth !== null
+        ? {
+            overall: vsOverall,
+            potential: Math.max(vsOverall + 4, Math.min(95, vsPotential)),
+            jawline: vsJawline,
+            cheekbones: vsCheekbones,
+            skinQuality: vsSkin,
+            sixthScore: vsSixth,
+          }
+        : undefined;
+
     sendJson(res, 200, {
       ok: true,
       engine: 'GlowMax AI',
       coach: {
         detectedGender,
+        visualScores,
         headline: typeof result.headline === 'string' ? result.headline : '',
         summary: typeof result.summary === 'string' ? result.summary : '',
         strengths: Array.isArray(result.strengths) ? result.strengths.slice(0, 4) : [],

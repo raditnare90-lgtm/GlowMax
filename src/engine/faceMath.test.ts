@@ -51,17 +51,29 @@ function makeSyntheticFace(overrides: Record<number, Partial<Point3D>> = {}): Po
 // 1. Balanced male face baseline + auto-detect male
 const maleFace = makeSyntheticFace();
 assert.equal(estimateGenderFromLandmarks(maleFace), 'male');
-const base = computeFaceMetrics(maleFace, { skinScore: 82, brightness: 130 }, 'male', 'id');
+const base = computeFaceMetrics(maleFace, { skinScore: 72, brightness: 130 }, 'male', 'id');
 assert.equal(base.analysis.canthalTilt, 'Positive');
-assert.ok(base.scores.overall >= 70 && base.scores.overall <= 94);
+assert.ok(base.scores.overall >= 58 && base.scores.overall <= 88, `Unexpected overall: ${base.scores.overall}`);
 assert.ok(base.scores.potential > base.scores.overall);
 assert.equal(base.recommendations.length, 4);
 
 // 2. Determinism check
-const repeat = computeFaceMetrics(maleFace, { skinScore: 82, brightness: 130 }, 'male', 'id');
+const repeat = computeFaceMetrics(maleFace, { skinScore: 72, brightness: 130 }, 'male', 'id');
 assert.deepEqual(base.scores, repeat.scores);
 
-// 3. Roll invariance
+// 3. Honest lower-score check: asymmetric / weak proportions + rough skin must honestly score below 55
+const weakFace = makeSyntheticFace({
+  172: { x: 0.37, y: 0.72 },
+  397: { x: 0.65, y: 0.69 },
+  33: { x: 0.31, y: 0.44 },
+  263: { x: 0.70, y: 0.40 },
+  61: { x: 0.39, y: 0.73 },
+  291: { x: 0.62, y: 0.69 },
+});
+const weakRes = computeFaceMetrics(weakFace, { skinScore: 42, brightness: 120 }, 'male', 'id');
+assert.ok(weakRes.scores.overall < 55, `Weak face should score honestly below 55, got ${weakRes.scores.overall}`);
+
+// 4. Roll invariance
 const theta = (10 * Math.PI) / 180;
 const rotated = maleFace.map((p) => {
   const dx = p.x - 0.5;
@@ -72,12 +84,12 @@ const rotated = maleFace.map((p) => {
     z: p.z,
   };
 });
-const rotRes = computeFaceMetrics(rotated, { skinScore: 82, brightness: 130 }, 'male', 'id');
+const rotRes = computeFaceMetrics(rotated, { skinScore: 72, brightness: 130 }, 'male', 'id');
 assert.equal(rotRes.analysis.canthalTilt, base.analysis.canthalTilt);
 assert.equal(rotRes.analysis.faceShape, base.analysis.faceShape);
 assert.ok(Math.abs(rotRes.scores.overall - base.scores.overall) <= 1);
 
-// 4. Female baseline auto-detect (softer jaw, higher brow, rounder eye aspect) + Heart face
+// 5. Female baseline auto-detect (softer jaw, higher brow, rounder eye aspect) + Heart face
 const femaleFace = makeSyntheticFace({
   54: { x: 0.25, y: 0.24 },
   284: { x: 0.75, y: 0.24 },
@@ -93,11 +105,11 @@ const femaleFace = makeSyntheticFace({
   374: { x: 0.625, y: 0.450 },
 });
 assert.equal(estimateGenderFromLandmarks(femaleFace), 'female');
-const femRes = computeFaceMetrics(femaleFace, { skinScore: 76, brightness: 120 }, 'female', 'en');
+const femRes = computeFaceMetrics(femaleFace, { skinScore: 68, brightness: 120 }, 'female', 'en');
 assert.equal(femRes.analysis.faceShape, 'Heart');
 assert.ok(femRes.recommendations[0].title.includes('Heart'));
 
-// 5. Rejects incomplete landmark arrays
+// 6. Rejects incomplete landmark arrays
 assert.throws(() => computeFaceMetrics([], { skinScore: 80, brightness: 120 }, 'male', 'id'));
 
-console.log('faceMath self-check passed (6/6 assertions including auto-detect gender).');
+console.log('faceMath self-check passed (7/7 assertions including honest low-score spread & auto-detect gender).');

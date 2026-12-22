@@ -113,8 +113,8 @@ function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): Ski
   const avgStdR = totalRedSpread / validPatches;
   const avgBrightness = totalLuma / validPatches;
 
-  const penalty = Math.max(0, avgStdL - 7) * 0.95 + Math.max(0, avgStdR - 4) * 1.15;
-  const skinScore = Math.max(54, Math.min(95, Math.round(93 - penalty)));
+  const penalty = Math.max(0, avgStdL - 6) * 1.25 + Math.max(0, avgStdR - 3.5) * 1.45;
+  const skinScore = Math.max(30, Math.min(90, Math.round(84 - penalty)));
   return { skinScore, brightness: Math.round(avgBrightness) };
 }
 

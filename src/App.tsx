@@ -69,9 +69,14 @@ const CATEGORY_ACCENT: Record<string, string> = {
 };
 
 function scoreBarColor(value: number): string {
-  if (value >= 80) return '#22c55e';
-  if (value >= 72) return '#a3e635';
-  return '#f59e0b';
+  if (value >= 75) return '#22c55e';
+  if (value >= 60) return '#a3e635';
+  if (value >= 45) return '#f59e0b';
+  return '#ef4444';
+}
+
+function blendHonestScore(geo: number, ai: number, aiWeight: number): number {
+  return Math.max(20, Math.min(95, Math.round(ai * aiWeight + geo * (1 - aiWeight))));
 }
 
 export default function App() {
@@ -191,6 +196,7 @@ export default function App() {
       const detectedGender: GenderMode = data.coach.detectedGender === 'female' ? 'female' : 'male';
       const coach: AiCoachResponse = {
         detectedGender,
+        visualScores: data.coach.visualScores,
         headline: data.coach.headline || '',
         summary: data.coach.summary || '',
         strengths: Array.isArray(data.coach.strengths) ? data.coach.strengths : [],
@@ -199,6 +205,29 @@ export default function App() {
       };
 
       const calibrated = applyGenderCalibration(scan, detectedGender, 'ai');
+      let finalScores = calibrated.scores;
+      if (coach.visualScores) {
+        const vs = coach.visualScores;
+        const jawline = blendHonestScore(calibrated.scores.jawline, vs.jawline, 0.72);
+        const cheekbones = blendHonestScore(calibrated.scores.cheekbones, vs.cheekbones, 0.72);
+        const skinQuality = blendHonestScore(calibrated.scores.skinQuality, vs.skinQuality, 0.85);
+        const sixthScore = blendHonestScore(calibrated.scores.sixthScore, vs.sixthScore, 0.72);
+        const overall = blendHonestScore(calibrated.scores.overall, vs.overall, 0.78);
+        const potential = Math.max(
+          overall + 4,
+          Math.min(95, Math.min(overall + 16, blendHonestScore(calibrated.scores.potential, vs.potential, 0.78))),
+        );
+        finalScores = {
+          ...calibrated.scores,
+          overall,
+          potential,
+          jawline,
+          cheekbones,
+          skinQuality,
+          sixthScore,
+        };
+      }
+
       const mergedRecs: RecommendationCard[] =
         coach.recommendations && coach.recommendations.length >= 3
           ? coach.recommendations.slice(0, 4).map((r, idx) => ({
@@ -214,7 +243,12 @@ export default function App() {
             }))
           : calibrated.recommendations;
 
-      const updated: ScanResult = { ...calibrated, aiCoach: coach, recommendations: mergedRecs };
+      const updated: ScanResult = {
+        ...calibrated,
+        scores: finalScores,
+        aiCoach: coach,
+        recommendations: mergedRecs,
+      };
       setCurrentScan((prev) => (prev?.id === scan.id ? updated : prev));
       setHistory(saveScanToHistory(updated));
     } catch (err) {

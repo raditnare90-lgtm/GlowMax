@@ -68,17 +68,17 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-            TAG="v1.1.0"
+            TAG="v1.2.0"
           fi
 
           cat <<EOF > release-notes.md
           ## GlowMax Android APK ($TAG)
 
-          - Automatic Male / Female facial profile detection (478-point geometry + online GlowMax AI)
-          - Always-online private GlowMax AI Engine built in (zero user API setup required)
-          - 4 swipeable dark-mode result views + 1080x1350 PNG share card
-          - Daily grooming & skincare routine checklists + local progress history
-          - Zero paywall, camera permission enabled
+          - Honest, realistic real-world bell-curve rating calibration (no inflated scores)
+          - Vision AI visual evaluation blended with 478-point landmark geometry
+          - Automatic Male / Female facial profile detection
+          - Always-online private GlowMax AI Engine built in
+          - 4 swipeable dark-mode result views + 1080x1350 PNG share card + daily checklists
 
           ### How to Install
           1. Download **GlowMax-android.apk** below.

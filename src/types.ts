@@ -47,8 +47,18 @@ export interface RecommendationCard {
   accentColor: string;
 }
 
+export interface AiVisualScores {
+  overall: number;
+  potential: number;
+  jawline: number;
+  cheekbones: number;
+  skinQuality: number;
+  sixthScore: number;
+}
+
 export interface AiCoachResponse {
   detectedGender: GenderMode;
+  visualScores?: AiVisualScores;
   headline: string;
   summary: string;
   strengths: string[];
