@@ -48,30 +48,31 @@ function makeSyntheticFace(overrides: Record<number, Partial<Point3D>> = {}): Po
   return pts;
 }
 
-// 1. Balanced male face baseline + auto-detect male
+// 1. Balanced male face baseline + auto-detect male (pure 0..100 math, zero offset)
 const maleFace = makeSyntheticFace();
 assert.equal(estimateGenderFromLandmarks(maleFace), 'male');
 const base = computeFaceMetrics(maleFace, { skinScore: 72, brightness: 130 }, 'male', 'id');
 assert.equal(base.analysis.canthalTilt, 'Positive');
-assert.ok(base.scores.overall >= 58 && base.scores.overall <= 88, `Unexpected overall: ${base.scores.overall}`);
-assert.ok(base.scores.potential > base.scores.overall);
+assert.ok(base.scores.overall >= 60 && base.scores.overall <= 100, `Unexpected overall: ${base.scores.overall}`);
+assert.ok(base.scores.potential >= base.scores.overall);
 assert.equal(base.recommendations.length, 4);
 
 // 2. Determinism check
 const repeat = computeFaceMetrics(maleFace, { skinScore: 72, brightness: 130 }, 'male', 'id');
 assert.deepEqual(base.scores, repeat.scores);
 
-// 3. Honest lower-score check: asymmetric / weak proportions + rough skin must honestly score below 55
+// 3. Raw honest lower-score check: severe asymmetry + rough skin drops naturally below 50 with zero artificial floor
 const weakFace = makeSyntheticFace({
-  172: { x: 0.37, y: 0.72 },
-  397: { x: 0.65, y: 0.69 },
-  33: { x: 0.31, y: 0.44 },
-  263: { x: 0.70, y: 0.40 },
-  61: { x: 0.39, y: 0.73 },
-  291: { x: 0.62, y: 0.69 },
+  172: { x: 0.39, y: 0.74 },
+  397: { x: 0.65, y: 0.68 },
+  33: { x: 0.30, y: 0.45 },
+  263: { x: 0.71, y: 0.39 },
+  61: { x: 0.38, y: 0.75 },
+  291: { x: 0.63, y: 0.68 },
 });
-const weakRes = computeFaceMetrics(weakFace, { skinScore: 42, brightness: 120 }, 'male', 'id');
-assert.ok(weakRes.scores.overall < 55, `Weak face should score honestly below 55, got ${weakRes.scores.overall}`);
+const weakRes = computeFaceMetrics(weakFace, { skinScore: 22, brightness: 120 }, 'male', 'id');
+assert.ok(weakRes.scores.overall < 50, `Weak face should score honestly below 50, got ${weakRes.scores.overall}`);
+assert.equal(weakRes.scores.skinQuality, 22, 'Skin quality must be passed raw with zero artificial floor/boost');
 
 // 4. Roll invariance
 const theta = (10 * Math.PI) / 180;

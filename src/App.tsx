@@ -21,13 +21,18 @@ import type {
   AiCoachResponse,
   AppLang,
   GenderMode,
+  LiveFaceTelemetry,
   Point3D,
   RecommendationCard,
   ScanResult,
   SkinSampleMetrics,
 } from './types';
 import { computeFaceMetrics } from './engine/faceMath';
-import { analyzeFaceImage } from './engine/mediapipeScanner';
+import {
+  analyzeFaceImage,
+  detectLiveVideoFace,
+  getVideoLandmarker,
+} from './engine/mediapipeScanner';
 import { generateShareCardBlob } from './engine/shareCard';
 import {
   deleteScanFromHistory,
@@ -75,10 +80,6 @@ function scoreBarColor(value: number): string {
   return '#ef4444';
 }
 
-function blendHonestScore(geo: number, ai: number, aiWeight: number): number {
-  return Math.max(20, Math.min(95, Math.round(ai * aiWeight + geo * (1 - aiWeight))));
-}
-
 export default function App() {
   const [lang, setLang] = useState<AppLang>(() => loadLang());
   const [history, setHistory] = useState<ScanResult[]>(() => loadScanHistory());
@@ -97,6 +98,8 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(false);
 
   const [cameraActive, setCameraActive] = useState(false);
+  const [liveTrack, setLiveTrack] = useState<LiveFaceTelemetry>({ detected: false });
+  const [trackerReady, setTrackerReady] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
@@ -106,6 +109,7 @@ export default function App() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
@@ -121,12 +125,65 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!cameraActive) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      setLiveTrack({ detected: false });
+      setTrackerReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    let lastTs = 0;
+
+    getVideoLandmarker()
+      .then((landmarker) => {
+        if (cancelled) return;
+        setTrackerReady(true);
+
+        const tick = (now: number) => {
+          if (cancelled) return;
+          // ~15fps live tracking keeps mobile devices responsive and cool
+          if (now - lastTs >= 65 && videoRef.current) {
+            lastTs = now;
+            try {
+              const telemetry = detectLiveVideoFace(landmarker, videoRef.current, now);
+              setLiveTrack(telemetry);
+            } catch {
+              // Ignore transient video frame read errors
+            }
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      })
+      .catch(() => {
+        if (!cancelled) setTrackerReady(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [cameraActive]);
+
   function stopCamera() {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
     setCameraActive(false);
+    setLiveTrack({ detected: false });
   }
 
   async function startCamera() {
@@ -205,28 +262,18 @@ export default function App() {
       };
 
       const calibrated = applyGenderCalibration(scan, detectedGender, 'ai');
-      let finalScores = calibrated.scores;
-      if (coach.visualScores) {
-        const vs = coach.visualScores;
-        const jawline = blendHonestScore(calibrated.scores.jawline, vs.jawline, 0.72);
-        const cheekbones = blendHonestScore(calibrated.scores.cheekbones, vs.cheekbones, 0.72);
-        const skinQuality = blendHonestScore(calibrated.scores.skinQuality, vs.skinQuality, 0.85);
-        const sixthScore = blendHonestScore(calibrated.scores.sixthScore, vs.sixthScore, 0.72);
-        const overall = blendHonestScore(calibrated.scores.overall, vs.overall, 0.78);
-        const potential = Math.max(
-          overall + 4,
-          Math.min(95, Math.min(overall + 16, blendHonestScore(calibrated.scores.potential, vs.potential, 0.78))),
-        );
-        finalScores = {
-          ...calibrated.scores,
-          overall,
-          potential,
-          jawline,
-          cheekbones,
-          skinQuality,
-          sixthScore,
-        };
-      }
+      // 100% raw honest AI scores with zero artificial addition, subtraction, or caps
+      const finalScores = coach.visualScores
+        ? {
+            ...calibrated.scores,
+            overall: coach.visualScores.overall,
+            potential: coach.visualScores.potential,
+            jawline: coach.visualScores.jawline,
+            cheekbones: coach.visualScores.cheekbones,
+            skinQuality: coach.visualScores.skinQuality,
+            sixthScore: coach.visualScores.sixthScore,
+          }
+        : calibrated.scores;
 
       const mergedRecs: RecommendationCard[] =
         coach.recommendations && coach.recommendations.length >= 3
@@ -410,7 +457,89 @@ export default function App() {
               <>
                 <video ref={videoRef} className="camera-video" playsInline muted />
                 <div className="face-guide">
-                  <div className="face-oval" />
+                  <div
+                    className="face-oval"
+                    style={{
+                      borderColor: liveTrack.ready
+                        ? 'rgba(34, 197, 94, 0.85)'
+                        : liveTrack.detected
+                          ? 'rgba(249, 115, 22, 0.75)'
+                          : 'rgba(255, 255, 255, 0.32)',
+                    }}
+                  />
+                </div>
+                {liveTrack.detected && liveTrack.overlay && (
+                  <svg
+                    className="mesh-svg"
+                    viewBox="0 0 1 1"
+                    preserveAspectRatio="none"
+                    style={{ transform: 'scaleX(-1)' }}
+                  >
+                    <polyline
+                      points={liveTrack.overlay.jawContour.map(([x, y]) => `${x},${y}`).join(' ')}
+                      fill="none"
+                      stroke={liveTrack.ready ? '#22c55e' : '#f97316'}
+                      strokeWidth="0.0048"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity="0.9"
+                    />
+                    <line
+                      x1={liveTrack.overlay.cheekLine[0][0]}
+                      y1={liveTrack.overlay.cheekLine[0][1]}
+                      x2={liveTrack.overlay.cheekLine[1][0]}
+                      y2={liveTrack.overlay.cheekLine[1][1]}
+                      stroke="#38bdf8"
+                      strokeWidth="0.003"
+                      strokeDasharray="0.014 0.01"
+                      opacity="0.8"
+                    />
+                    <line
+                      x1={liveTrack.overlay.midline[0][0]}
+                      y1={liveTrack.overlay.midline[0][1]}
+                      x2={liveTrack.overlay.midline[1][0]}
+                      y2={liveTrack.overlay.midline[1][1]}
+                      stroke="rgba(255,255,255,0.6)"
+                      strokeWidth="0.0025"
+                      strokeDasharray="0.012 0.012"
+                    />
+                    {liveTrack.overlay.eyeAxes.map(([[x1, y1], [x2, y2]], idx) => (
+                      <line
+                        key={idx}
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke="#facc15"
+                        strokeWidth="0.005"
+                        strokeLinecap="round"
+                      />
+                    ))}
+                  </svg>
+                )}
+                <div className="live-hud-top">
+                  <span className={`live-pill ${liveTrack.ready ? 'ok' : liveTrack.detected ? 'warn' : ''}`}>
+                    <span className="live-dot" />
+                    {!trackerReady
+                      ? isId
+                        ? 'Memuat Pelacak 478-Titik...'
+                        : 'Loading 478-Pt Tracker...'
+                      : liveTrack.ready
+                        ? isId
+                          ? `Wajah Terkunci • ${liveTrack.gender === 'female' ? 'Wanita' : 'Pria'}`
+                          : `Face Locked • ${liveTrack.gender === 'female' ? 'Female' : 'Male'}`
+                        : liveTrack.detected
+                          ? Math.abs(liveTrack.rollDeg ?? 0) > 10
+                            ? isId
+                              ? 'Luruskan posisi kepala'
+                              : 'Keep head level'
+                            : isId
+                              ? 'Posisikan wajah di tengah'
+                              : 'Center your face'
+                          : isId
+                            ? 'Mencari wajah real-time...'
+                            : 'Scanning for face...'}
+                  </span>
                 </div>
               </>
             ) : (

@@ -9,9 +9,9 @@ export interface Point3D {
 }
 
 export interface SkinSampleMetrics {
-  /** 0..100 smoothness/evenness score from cheek + forehead patches */
+  /** Raw 0..100 evenness score from cheek + forehead patches */
   skinScore: number;
-  /** Average lighting brightness 0..255 for quality warning */
+  /** Average lighting brightness 0..255 */
   brightness: number;
 }
 
@@ -76,6 +76,16 @@ export interface ScanOverlayData {
   eyeAxes: Array<[[number, number], [number, number]]>;
   cheekLine: [[number, number], [number, number]];
   midline: [[number, number], [number, number]];
+}
+
+export interface LiveFaceTelemetry {
+  detected: boolean;
+  overlay?: ScanOverlayData;
+  gender?: GenderMode;
+  rollDeg?: number;
+  faceWidthRatio?: number;
+  centered?: boolean;
+  ready?: boolean;
 }
 
 export interface ScanResult {

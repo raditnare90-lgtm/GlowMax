@@ -68,14 +68,14 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-            TAG="v1.2.0"
+            TAG="v1.3.0"
           fi
 
           cat <<EOF > release-notes.md
           ## GlowMax Android APK ($TAG)
 
-          - Honest, realistic real-world bell-curve rating calibration (no inflated scores)
-          - Vision AI visual evaluation blended with 478-point landmark geometry
+          - Real-time 478-point live face tracking in the selfie camera viewfinder (mesh overlay, alignment lock, live auto gender)
+          - 100% raw honest 0-100 scoring with zero artificial boosts, penalties, or fake caps/floors
           - Automatic Male / Female facial profile detection
           - Always-online private GlowMax AI Engine built in
           - 4 swipeable dark-mode result views + 1080x1350 PNG share card + daily checklists

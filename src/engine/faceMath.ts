@@ -18,12 +18,12 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Honest bell-curve scorer: typical/average deviation lands around 50-65,
- * strong alignment reaches 72-84, rare top-tier hits 85-92, weak drops into 30s-40s.
+ * Pure 0-100 proportionality scorer with zero artificial boosts, penalties, or fake floors/ceilings.
+ * 0 deviation => 100; 1x tolerance => 50; >= 2x tolerance => 0.
  */
 function ratioScore(value: number, ideal: number, tolerance: number): number {
-  const err = Math.abs(value - ideal) / tolerance;
-  return clamp(Math.round(86 - err * 36), 28, 92);
+  const normalizedErr = Math.abs(value - ideal) / (tolerance * 2);
+  return clamp(Math.round((1 - normalizedErr) * 100), 0, 100);
 }
 
 /** Rotate every landmark around the midpoint between the eyes so head roll doesn't skew tilt/symmetry. */
@@ -155,7 +155,7 @@ export function computeFaceMetrics(
     symPenalty += dxDiff + dyDiff;
   }
   const avgSymErr = symPenalty / symPairs.length;
-  const symmetry = clamp(Math.round(90 - avgSymErr * 340), 30, 93);
+  const symmetry = clamp(Math.round((1 - avgSymErr * 4.5) * 100), 0, 100);
 
   const heightToCheek = faceHeight / cheekWidth;
   const jawToCheek = jawWidth / cheekWidth;
@@ -181,18 +181,18 @@ export function computeFaceMetrics(
   const idealJawRatio = gender === 'male' ? 0.84 : 0.77;
   const jawline = clamp(
     Math.round(ratioScore(jawToCheek, idealJawRatio, 0.14) * 0.65 + symmetry * 0.35),
-    30,
-    92,
+    0,
+    100,
   );
 
   const cheekProminence = cheekWidth / Math.max((foreheadWidth + jawWidth) / 2, 1e-4);
   const cheekbones = clamp(
     Math.round(ratioScore(cheekProminence, 1.13, 0.13) * 0.6 + symmetry * 0.4),
-    30,
-    92,
+    0,
+    100,
   );
 
-  const skinQuality = clamp(Math.round(skin.skinScore), 28, 92);
+  const skinQuality = clamp(Math.round(skin.skinScore), 0, 100);
 
   const sixthScore =
     gender === 'male'
@@ -202,8 +202,8 @@ export function computeFaceMetrics(
               ratioScore(browEyeRatio, 0.34, 0.15) * 0.3 +
               ratioScore(chinToJaw, 0.56, 0.14) * 0.25,
           ),
-          30,
-          92,
+          0,
+          100,
         )
       : clamp(
           Math.round(
@@ -211,23 +211,27 @@ export function computeFaceMetrics(
               ratioScore(thirdRatio, 0.98, 0.2) * 0.3 +
               ratioScore(eyeAspect, 0.38, 0.13) * 0.25,
           ),
-          30,
-          92,
+          0,
+          100,
         );
 
-  // Pull geometric baseline gently toward a realistic real-world distribution (avg ~55-64)
-  const rawOverall =
-    symmetry * 0.22 +
-    jawline * 0.22 +
-    cheekbones * 0.18 +
-    skinQuality * 0.2 +
-    sixthScore * 0.18;
-  const overall = clamp(Math.round(rawOverall - 4), 28, 91);
+  // Pure weighted average on 0..100 — zero artificial addition or subtraction
+  const overall = clamp(
+    Math.round(
+      symmetry * 0.22 +
+        jawline * 0.22 +
+        cheekbones * 0.18 +
+        skinQuality * 0.2 +
+        sixthScore * 0.18,
+    ),
+    0,
+    100,
+  );
 
-  const skinHeadroom = Math.max(0, 86 - skinQuality) * 0.24;
-  const jawHeadroom = Math.max(0, 84 - jawline) * 0.16;
-  const realisticGain = clamp(Math.round(4 + skinHeadroom + jawHeadroom), 4, 16);
-  const potential = clamp(overall + realisticGain, overall + 4, 94);
+  // Raw improvable potential from skin & posture headroom only (zero forced minimum boost)
+  const skinHeadroom = Math.max(0, 100 - skinQuality) * 0.2;
+  const jawHeadroom = Math.max(0, 100 - jawline) * 0.1;
+  const potential = clamp(Math.round(overall + skinHeadroom + jawHeadroom), overall, 100);
 
   const canthalTilt =
     canthalTiltDeg >= 2.2

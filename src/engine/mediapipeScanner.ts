@@ -1,33 +1,88 @@
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import type { AppLang, LocalScanArtifacts, Point3D, SkinSampleMetrics } from '../types';
+import type {
+  AppLang,
+  LiveFaceTelemetry,
+  LocalScanArtifacts,
+  Point3D,
+  SkinSampleMetrics,
+} from '../types';
 import { computeFaceMetrics, estimateGenderFromLandmarks, extractOverlay } from './faceMath';
 
 const WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
-let landmarkerPromise: Promise<FaceLandmarker> | null = null;
+let imageLandmarkerPromise: Promise<FaceLandmarker> | null = null;
+let videoLandmarkerPromise: Promise<FaceLandmarker> | null = null;
 
-async function getLandmarker(): Promise<FaceLandmarker> {
-  if (!landmarkerPromise) {
-    landmarkerPromise = (async () => {
-      const fileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
-      try {
-        return await FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
-          runningMode: 'IMAGE',
-          numFaces: 1,
-        });
-      } catch {
-        return await FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
-          runningMode: 'IMAGE',
-          numFaces: 1,
-        });
-      }
-    })();
+async function createLandmarker(runningMode: 'IMAGE' | 'VIDEO'): Promise<FaceLandmarker> {
+  const fileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
+  try {
+    return await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
+      runningMode,
+      numFaces: 1,
+    });
+  } catch {
+    return await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
+      runningMode,
+      numFaces: 1,
+    });
   }
-  return landmarkerPromise;
+}
+
+async function getImageLandmarker(): Promise<FaceLandmarker> {
+  if (!imageLandmarkerPromise) {
+    imageLandmarkerPromise = createLandmarker('IMAGE');
+  }
+  return imageLandmarkerPromise;
+}
+
+export async function getVideoLandmarker(): Promise<FaceLandmarker> {
+  if (!videoLandmarkerPromise) {
+    videoLandmarkerPromise = createLandmarker('VIDEO');
+  }
+  return videoLandmarkerPromise;
+}
+
+/** Real-time per-frame 478-point face tracking on live camera video. */
+export function detectLiveVideoFace(
+  landmarker: FaceLandmarker,
+  video: HTMLVideoElement,
+  timestampMs: number,
+): LiveFaceTelemetry {
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    return { detected: false };
+  }
+  const res = landmarker.detectForVideo(video, timestampMs);
+  if (!res.faceLandmarks || res.faceLandmarks.length === 0) {
+    return { detected: false };
+  }
+
+  const lm: Point3D[] = res.faceLandmarks[0];
+  const overlay = extractOverlay(lm);
+  const gender = estimateGenderFromLandmarks(lm);
+
+  const leftOuter = lm[33];
+  const rightOuter = lm[263];
+  const rollDeg = Number(
+    (Math.atan2(rightOuter.y - leftOuter.y, rightOuter.x - leftOuter.x) * (180 / Math.PI)).toFixed(1),
+  );
+  const faceWidthRatio = Math.hypot(lm[454].x - lm[234].x, lm[454].y - lm[234].y);
+  const nose = lm[1];
+  const centered = Math.abs(nose.x - 0.5) <= 0.16 && Math.abs(nose.y - 0.5) <= 0.18;
+  const ready = centered && Math.abs(rollDeg) <= 10 && faceWidthRatio >= 0.24 && faceWidthRatio <= 0.78;
+
+  return {
+    detected: true,
+    overlay,
+    gender,
+    rollDeg,
+    faceWidthRatio,
+    centered,
+    ready,
+  };
 }
 
 export async function prepareScanCanvas(source: HTMLImageElement | HTMLVideoElement): Promise<{
@@ -58,7 +113,7 @@ export async function prepareScanCanvas(source: HTMLImageElement | HTMLVideoElem
 
 function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): SkinSampleMetrics {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return { skinScore: 78, brightness: 128 };
+  if (!ctx) return { skinScore: 50, brightness: 128 };
 
   const patchCenters = [landmarks[118], landmarks[347], landmarks[151]];
   const radius = Math.max(8, Math.round(Math.min(canvas.width, canvas.height) * 0.025));
@@ -107,14 +162,15 @@ function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): Ski
     validPatches += 1;
   }
 
-  if (validPatches === 0) return { skinScore: 78, brightness: 128 };
+  if (validPatches === 0) return { skinScore: 50, brightness: 128 };
 
   const avgStdL = totalVar / validPatches;
   const avgStdR = totalRedSpread / validPatches;
   const avgBrightness = totalLuma / validPatches;
 
-  const penalty = Math.max(0, avgStdL - 6) * 1.25 + Math.max(0, avgStdR - 3.5) * 1.45;
-  const skinScore = Math.max(30, Math.min(90, Math.round(84 - penalty)));
+  // Pure 0..100 uniformity score with zero artificial floor/ceiling
+  const penalty = Math.max(0, avgStdL - 4) * 1.45 + Math.max(0, avgStdR - 2.5) * 1.7;
+  const skinScore = Math.max(0, Math.min(100, Math.round(100 - penalty)));
   return { skinScore, brightness: Math.round(avgBrightness) };
 }
 
@@ -123,7 +179,7 @@ export async function analyzeFaceImage(
   lang: AppLang,
 ): Promise<LocalScanArtifacts> {
   const { canvas, dataUrl } = await prepareScanCanvas(source);
-  const landmarker = await getLandmarker();
+  const landmarker = await getImageLandmarker();
   const detection = landmarker.detect(canvas);
 
   if (!detection.faceLandmarks || detection.faceLandmarks.length === 0) {

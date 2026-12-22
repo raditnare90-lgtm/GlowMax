@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk">
-    <img src="https://img.shields.io/badge/Download_Android_APK-v1.2.0-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+    <img src="https://img.shields.io/badge/Download_Android_APK-v1.3.0-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
   </a>
   &nbsp;
   <a href="https://glowmax-eight.vercel.app/">
