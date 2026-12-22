@@ -1,0 +1,18 @@
+{
+  "name": "GlowMax",
+  "short_name": "GlowMax",
+  "description": "On-device 478-point facial geometry analysis, shareable score cards, and daily grooming routines.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

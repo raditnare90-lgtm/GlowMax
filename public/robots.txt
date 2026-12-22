@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://raditnare90-lgtm.github.io/GlowMax/sitemap.xml
