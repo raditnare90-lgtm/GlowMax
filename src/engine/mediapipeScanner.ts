@@ -1,6 +1,6 @@
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import type { AppLang, GenderMode, Point3D, ScanResult, SkinSampleMetrics } from '../types';
-import { computeFaceMetrics, extractOverlay } from './faceMath';
+import type { AppLang, LocalScanArtifacts, Point3D, SkinSampleMetrics } from '../types';
+import { computeFaceMetrics, estimateGenderFromLandmarks, extractOverlay } from './faceMath';
 
 const WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
 const MODEL_URL =
@@ -19,7 +19,6 @@ async function getLandmarker(): Promise<FaceLandmarker> {
           numFaces: 1,
         });
       } catch {
-        // Fallback to CPU delegate when headless/WebGL context is unavailable
         return await FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
           runningMode: 'IMAGE',
@@ -31,7 +30,6 @@ async function getLandmarker(): Promise<FaceLandmarker> {
   return landmarkerPromise;
 }
 
-/** Resize uploaded/captured image cleanly so both MediaPipe and optional OpenRouter vision stay fast (<400KB). */
 export async function prepareScanCanvas(source: HTMLImageElement | HTMLVideoElement): Promise<{
   canvas: HTMLCanvasElement;
   dataUrl: string;
@@ -54,23 +52,15 @@ export async function prepareScanCanvas(source: HTMLImageElement | HTMLVideoElem
   if (!ctx) throw new Error('Canvas 2D tidak tersedia.');
 
   ctx.drawImage(source, 0, 0, w, h);
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
   return { canvas, dataUrl };
 }
 
-/**
- * Estimates skin evenness locally from cheek and forehead patches (no server upload).
- * shortcut: 2D pixel luminance/redness variance is sensitive to heavy shadows or beauty filters; upgrade to a dedicated skin segmentation model if clinical accuracy is ever needed.
- */
 function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): SkinSampleMetrics {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return { skinScore: 78, brightness: 128 };
 
-  const patchCenters = [
-    landmarks[118], // left cheek
-    landmarks[347], // right cheek
-    landmarks[151], // forehead
-  ];
+  const patchCenters = [landmarks[118], landmarks[347], landmarks[151]];
   const radius = Math.max(8, Math.round(Math.min(canvas.width, canvas.height) * 0.025));
 
   let totalVar = 0;
@@ -123,7 +113,6 @@ function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): Ski
   const avgStdR = totalRedSpread / validPatches;
   const avgBrightness = totalLuma / validPatches;
 
-  // Lower local texture/redness variance => smoother, more even skin tone
   const penalty = Math.max(0, avgStdL - 7) * 0.95 + Math.max(0, avgStdR - 4) * 1.15;
   const skinScore = Math.max(54, Math.min(95, Math.round(93 - penalty)));
   return { skinScore, brightness: Math.round(avgBrightness) };
@@ -131,9 +120,8 @@ function sampleSkinQuality(canvas: HTMLCanvasElement, landmarks: Point3D[]): Ski
 
 export async function analyzeFaceImage(
   source: HTMLImageElement | HTMLVideoElement,
-  gender: GenderMode,
   lang: AppLang,
-): Promise<ScanResult> {
+): Promise<LocalScanArtifacts> {
   const { canvas, dataUrl } = await prepareScanCanvas(source);
   const landmarker = await getLandmarker();
   const detection = landmarker.detect(canvas);
@@ -148,7 +136,8 @@ export async function analyzeFaceImage(
 
   const rawLandmarks: Point3D[] = detection.faceLandmarks[0];
   const skin = sampleSkinQuality(canvas, rawLandmarks);
-  const { scores, analysis, recommendations } = computeFaceMetrics(rawLandmarks, skin, gender, lang);
+  const autoGender = estimateGenderFromLandmarks(rawLandmarks);
+  const { scores, analysis, recommendations } = computeFaceMetrics(rawLandmarks, skin, autoGender, lang);
   const overlay = extractOverlay(rawLandmarks);
 
   let lightingWarning: string | undefined;
@@ -165,14 +154,19 @@ export async function analyzeFaceImage(
   }
 
   return {
-    id: `scan_${Date.now()}`,
-    createdAt: new Date().toISOString(),
-    gender,
-    imageDataUrl: dataUrl,
-    scores,
-    analysis,
-    recommendations,
-    overlay,
-    lightingWarning,
+    rawLandmarks,
+    skin,
+    result: {
+      id: `scan_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      gender: autoGender,
+      genderSource: 'geometry',
+      imageDataUrl: dataUrl,
+      scores,
+      analysis,
+      recommendations,
+      overlay,
+      lightingWarning,
+    },
   };
 }

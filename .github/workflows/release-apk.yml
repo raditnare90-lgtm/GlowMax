@@ -68,13 +68,14 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-            TAG="v1.0.0"
+            TAG="v1.1.0"
           fi
 
           cat <<EOF > release-notes.md
           ## GlowMax Android APK ($TAG)
 
-          - Instant 478-point on-device facial geometry scanner (MediaPipe)
+          - Automatic Male / Female facial profile detection (478-point geometry + online GlowMax AI)
+          - Always-online private GlowMax AI Engine built in (zero user API setup required)
           - 4 swipeable dark-mode result views + 1080x1350 PNG share card
           - Daily grooming & skincare routine checklists + local progress history
           - Zero paywall, camera permission enabled

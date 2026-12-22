@@ -17,10 +17,6 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-/**
- * Scores how close a measured ratio is to an ideal target range.
- * Returns 48..97 so outputs stay realistic and encouraging rather than extreme.
- */
 function ratioScore(value: number, ideal: number, tolerance: number): number {
   const err = Math.abs(value - ideal) / tolerance;
   return clamp(Math.round(94 - err * 24), 48, 96);
@@ -45,6 +41,44 @@ function deskewLandmarks(landmarks: Point3D[]): Point3D[] {
       z: p.z,
     };
   });
+}
+
+/**
+ * Fast on-device structural gender baseline (refined immediately by online GlowMax AI Vision).
+ * shortcut: landmark ratios alone have moderate accuracy on androgynous faces; online Vision AI overrides with detectedGender when available.
+ */
+export function estimateGenderFromLandmarks(rawLandmarks: Point3D[]): GenderMode {
+  if (rawLandmarks.length < 468) return 'male';
+  const lm = deskewLandmarks(rawLandmarks);
+
+  const cheekWidth = Math.max(dist2D(lm[234], lm[454]), 1e-4);
+  const jawWidth = Math.max(dist2D(lm[172], lm[397]), 1e-4);
+  const chinWidth = Math.max(dist2D(lm[149], lm[378]), 1e-4);
+  const leftEyeW = Math.max(dist2D(lm[33], lm[133]), 1e-4);
+  const rightEyeW = Math.max(dist2D(lm[362], lm[263]), 1e-4);
+  const leftEyeH = dist2D(lm[159], lm[145]);
+  const rightEyeH = dist2D(lm[386], lm[374]);
+
+  const jawToCheek = jawWidth / cheekWidth;
+  const chinToJaw = chinWidth / Math.max(jawWidth, 1e-4);
+  const browEyeRatio =
+    (Math.abs(lm[159].y - lm[105].y) / leftEyeW + Math.abs(lm[386].y - lm[334].y) / rightEyeW) / 2;
+  const eyeAspect = (leftEyeH / leftEyeW + rightEyeH / rightEyeW) / 2;
+
+  let maleSignal = 0;
+  if (jawToCheek >= 0.805) maleSignal += 1.2;
+  else maleSignal -= 1.0;
+
+  if (browEyeRatio <= 0.39) maleSignal += 1.1;
+  else maleSignal -= 0.9;
+
+  if (chinToJaw >= 0.53) maleSignal += 0.6;
+  else maleSignal -= 0.5;
+
+  if (eyeAspect <= 0.355) maleSignal += 0.5;
+  else maleSignal -= 0.5;
+
+  return maleSignal >= 0 ? 'male' : 'female';
 }
 
 const JAW_INDICES = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454];
@@ -78,31 +112,26 @@ export function computeFaceMetrics(
 
   const lm = deskewLandmarks(rawLandmarks);
 
-  // Key facial widths & heights (normalized in deskewed coordinates)
   const faceHeight = Math.max(dist2D(lm[10], lm[152]), 1e-4);
   const cheekWidth = Math.max(dist2D(lm[234], lm[454]), 1e-4);
   const foreheadWidth = Math.max(dist2D(lm[54], lm[284]), 1e-4);
   const jawWidth = Math.max(dist2D(lm[172], lm[397]), 1e-4);
   const chinWidth = Math.max(dist2D(lm[149], lm[378]), 1e-4);
 
-  // Eye geometry (left eye: outer 33, inner 133, top 159, bottom 145; right eye: inner 362, outer 263, top 386, bottom 374)
   const leftEyeW = Math.max(dist2D(lm[33], lm[133]), 1e-4);
   const leftEyeH = dist2D(lm[159], lm[145]);
   const rightEyeW = Math.max(dist2D(lm[362], lm[263]), 1e-4);
   const rightEyeH = dist2D(lm[386], lm[374]);
   const eyeAspect = (leftEyeH / leftEyeW + rightEyeH / rightEyeW) / 2;
 
-  // Canthal tilt in degrees: positive means outer corner is higher (smaller y) than inner corner
   const leftTiltRad = Math.atan2(lm[133].y - lm[33].y, Math.abs(lm[133].x - lm[33].x) || 1e-4);
   const rightTiltRad = Math.atan2(lm[362].y - lm[263].y, Math.abs(lm[263].x - lm[362].x) || 1e-4);
   const canthalTiltDeg = Number((((leftTiltRad + rightTiltRad) / 2) * (180 / Math.PI)).toFixed(1));
 
-  // Brow-to-eye compactness (normalized by eye width)
   const leftBrowDist = Math.abs(lm[159].y - lm[105].y) / leftEyeW;
   const rightBrowDist = Math.abs(lm[386].y - lm[334].y) / rightEyeW;
   const browEyeRatio = (leftBrowDist + rightBrowDist) / 2;
 
-  // Bilateral symmetry across midline x = lm[168].x
   const midX = (lm[168].x + lm[2].x + lm[152].x) / 3;
   const symPairs: Array<[number, number]> = [
     [33, 263],
@@ -124,18 +153,15 @@ export function computeFaceMetrics(
   const avgSymErr = symPenalty / symPairs.length;
   const symmetry = clamp(Math.round(97 - avgSymErr * 220), 54, 96);
 
-  // Structural ratios
   const heightToCheek = faceHeight / cheekWidth;
   const jawToCheek = jawWidth / cheekWidth;
   const foreheadToCheek = foreheadWidth / cheekWidth;
   const chinToJaw = chinWidth / jawWidth;
 
-  // Midface / facial thirds balance (glabella 9 -> subnasale 2 vs subnasale 2 -> menton 152)
   const midThird = Math.max(Math.abs(lm[2].y - lm[9].y), 1e-4);
   const lowerThird = Math.max(Math.abs(lm[152].y - lm[2].y), 1e-4);
   const thirdRatio = midThird / lowerThird;
 
-  // Forward projection proxy from 3D z-depth (nose base & cheekbones vs outer ear/cheek)
   const cheekDepth = ((lm[234].z + lm[454].z) / 2) - ((lm[118].z + lm[347].z) / 2);
   const maxillaBalanceScore = clamp(
     Math.round(ratioScore(thirdRatio, 0.96, 0.25) * 0.65 + clamp(75 + cheekDepth * 140, 55, 95) * 0.35),
@@ -143,13 +169,11 @@ export function computeFaceMetrics(
     95,
   );
 
-  // Nose ratios
   const noseWidth = dist2D(lm[129], lm[358]);
   const noseLength = Math.max(dist2D(lm[6], lm[2]), 1e-4);
   const noseRatio = noseWidth / noseLength;
   const noseToCheek = noseWidth / cheekWidth;
 
-  // Individual scores
   const idealJawRatio = gender === 'male' ? 0.84 : 0.77;
   const jawline = clamp(
     Math.round(ratioScore(jawToCheek, idealJawRatio, 0.16) * 0.65 + symmetry * 0.35),
@@ -166,7 +190,6 @@ export function computeFaceMetrics(
 
   const skinQuality = clamp(Math.round(skin.skinScore), 50, 96);
 
-  // 6th metric: Masculinity (male) or Harmony (female)
   const sixthScore =
     gender === 'male'
       ? clamp(
@@ -200,12 +223,10 @@ export function computeFaceMetrics(
     94,
   );
 
-  // Potential accounts for improvable levers (skin + grooming/styling + posture)
   const skinHeadroom = Math.max(0, 92 - skinQuality) * 0.28;
   const jawHeadroom = Math.max(0, 90 - jawline) * 0.18;
   const potential = clamp(Math.round(overall + Math.max(4, skinHeadroom + jawHeadroom)), overall + 3, 97);
 
-  // Attribute classifications
   const canthalTilt =
     canthalTiltDeg >= 2.2
       ? 'Positive'

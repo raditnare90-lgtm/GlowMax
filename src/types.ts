@@ -1,4 +1,5 @@
 export type GenderMode = 'male' | 'female';
+export type GenderSource = 'geometry' | 'ai' | 'manual';
 export type AppLang = 'id' | 'en';
 
 export interface Point3D {
@@ -47,7 +48,7 @@ export interface RecommendationCard {
 }
 
 export interface AiCoachResponse {
-  model: string;
+  detectedGender: GenderMode;
   headline: string;
   summary: string;
   strengths: string[];
@@ -71,6 +72,7 @@ export interface ScanResult {
   id: string;
   createdAt: string;
   gender: GenderMode;
+  genderSource: GenderSource;
   imageDataUrl: string;
   scores: ScoreBreakdown;
   analysis: FaceAnalysisAttributes;
@@ -78,4 +80,10 @@ export interface ScanResult {
   overlay: ScanOverlayData;
   lightingWarning?: string;
   aiCoach?: AiCoachResponse;
+}
+
+export interface LocalScanArtifacts {
+  result: ScanResult;
+  rawLandmarks: Point3D[];
+  skin: SkinSampleMetrics;
 }

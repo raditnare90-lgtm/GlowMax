@@ -1,38 +1,22 @@
-import type { AppLang, GenderMode, ScanResult } from '../types';
+import type { AppLang, ScanResult } from '../types';
 
 const HISTORY_KEY = 'glowmax_scan_history_v1';
 const CHECKLIST_KEY = 'glowmax_routine_checks_v1';
-const SETTINGS_KEY = 'glowmax_settings_v1';
+const LANG_KEY = 'glowmax_lang_v1';
 
-export interface StoredSettings {
-  lang: AppLang;
-  gender: GenderMode;
-  customApiKey: string;
-  preferredModel: string;
-}
-
-const DEFAULT_SETTINGS: StoredSettings = {
-  lang: 'id',
-  gender: 'male',
-  customApiKey: '',
-  preferredModel: 'google/gemma-4-26b-a4b-it:free',
-};
-
-export function loadSettings(): StoredSettings {
+export function loadLang(): AppLang {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'id';
   } catch {
-    return DEFAULT_SETTINGS;
+    return 'id';
   }
 }
 
-export function saveSettings(settings: StoredSettings): void {
+export function saveLang(lang: AppLang): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(LANG_KEY, lang);
   } catch {
-    // Ignore quota errors
+    // Ignore storage quota issues
   }
 }
 
@@ -49,12 +33,10 @@ export function loadScanHistory(): ScanResult[] {
 
 export function saveScanToHistory(scan: ScanResult): ScanResult[] {
   const existing = loadScanHistory().filter((s) => s.id !== scan.id);
-  // Keep latest 8 scans to stay comfortably within localStorage 5MB budget
   const next = [scan, ...existing].slice(0, 8);
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
   } catch {
-    // If storage is full, keep fewer items
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(next.slice(0, 3)));
     } catch {

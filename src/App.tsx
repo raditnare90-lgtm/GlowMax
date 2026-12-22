@@ -9,36 +9,57 @@ import {
   History,
   RefreshCw,
   ScanFace,
-  Settings,
   Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
-import type { AiCoachResponse, RecommendationCard, ScanResult } from './types';
+import type {
+  AiCoachResponse,
+  AppLang,
+  GenderMode,
+  Point3D,
+  RecommendationCard,
+  ScanResult,
+  SkinSampleMetrics,
+} from './types';
+import { computeFaceMetrics } from './engine/faceMath';
 import { analyzeFaceImage } from './engine/mediapipeScanner';
 import { generateShareCardBlob } from './engine/shareCard';
 import {
   deleteScanFromHistory,
+  loadLang,
   loadRoutineChecks,
   loadScanHistory,
-  loadSettings,
+  saveLang,
   saveRoutineChecks,
   saveScanToHistory,
-  saveSettings,
-  type StoredSettings,
 } from './engine/storage';
 
 const APK_DOWNLOAD_URL =
   'https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk';
 
-const FREE_MODEL_OPTIONS = [
-  { id: 'google/gemma-4-26b-a4b-it:free', label: 'Google Gemma 4 26B Vision (Free)' },
-  { id: 'google/gemma-4-31b-it:free', label: 'Google Gemma 4 31B Vision (Free)' },
-  { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'NVIDIA Nemotron 3.5 Super VL (Free)' },
-];
+// Production cloud backend for native Android APK & static hosting; local dev uses same-origin /api/analyze.
+const DEFAULT_CLOUD_API_BASE = (
+  import.meta.env.VITE_API_BASE_URL || 'https://glowmax-eight.vercel.app'
+).replace(/\/+$/, '');
+
+function getAnalyzeEndpoint(): string {
+  const isNative =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+  const isLocalDev =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    !isNative;
+
+  if (isLocalDev) return '/api/analyze';
+  if (DEFAULT_CLOUD_API_BASE) return `${DEFAULT_CLOUD_API_BASE}/api/analyze`;
+  return '/api/analyze';
+}
 
 const CATEGORY_ACCENT: Record<string, string> = {
   hair: '#facc15',
@@ -54,17 +75,21 @@ function scoreBarColor(value: number): string {
 }
 
 export default function App() {
-  const [settings, setSettings] = useState<StoredSettings>(() => loadSettings());
-  const [hasServerKey, setHasServerKey] = useState(false);
+  const [lang, setLang] = useState<AppLang>(() => loadLang());
   const [history, setHistory] = useState<ScanResult[]>(() => loadScanHistory());
   const [checks, setChecks] = useState<Record<string, boolean>>(() => loadRoutineChecks());
 
   const [currentScan, setCurrentScan] = useState<ScanResult | null>(null);
+  const activeArtifactsRef = useRef<{
+    scanId: string;
+    rawLandmarks: Point3D[];
+    skin: SkinSampleMetrics;
+  } | null>(null);
+
   const [slideIndex, setSlideIndex] = useState(0);
   const [showMesh, setShowMesh] = useState(true);
   const [activeRec, setActiveRec] = useState<RecommendationCard | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -79,22 +104,11 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
-  const isId = settings.lang === 'id';
+  const isId = lang === 'id';
 
   useEffect(() => {
-    saveSettings(settings);
-  }, [settings]);
-
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.hasServerKey) setHasServerKey(true);
-      })
-      .catch(() => {
-        // Offline / static host without local proxy
-      });
-  }, []);
+    saveLang(lang);
+  }, [lang]);
 
   useEffect(() => {
     return () => {
@@ -134,39 +148,57 @@ export default function App() {
     }
   }
 
-  async function requestAiCoach(scan: ScanResult) {
-    if (!hasServerKey && !settings.customApiKey.trim()) return;
+  function applyGenderCalibration(scan: ScanResult, nextGender: GenderMode, source: 'ai' | 'manual'): ScanResult {
+    const cached = activeArtifactsRef.current;
+    if (cached && cached.scanId === scan.id) {
+      const recalc = computeFaceMetrics(cached.rawLandmarks, cached.skin, nextGender, lang);
+      return {
+        ...scan,
+        gender: nextGender,
+        genderSource: source,
+        scores: recalc.scores,
+        analysis: recalc.analysis,
+        recommendations: scan.aiCoach?.recommendations?.length ? scan.recommendations : recalc.recommendations,
+      };
+    }
+    return { ...scan, gender: nextGender, genderSource: source };
+  }
+
+  async function requestCloudAi(scan: ScanResult) {
     setAiLoading(true);
     setAiError(null);
     try {
-      const res = await fetch('/api/ai-coach', {
+      const res = await fetch(getAnalyzeEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageDataUrl: scan.imageDataUrl,
           scores: scan.scores,
           analysis: scan.analysis,
-          gender: scan.gender,
-          lang: settings.lang,
-          model: settings.preferredModel,
-          customApiKey: settings.customApiKey.trim() || undefined,
+          lang,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data?.coach) {
-        throw new Error(data?.error || 'AI Coach gagal merespons.');
+        throw new Error(
+          data?.error ||
+            (isId
+              ? 'GlowMax AI sedang padat. Ketuk muat ulang sebentar.'
+              : 'GlowMax AI is momentarily busy. Tap retry shortly.'),
+        );
       }
+
+      const detectedGender: GenderMode = data.coach.detectedGender === 'female' ? 'female' : 'male';
       const coach: AiCoachResponse = {
-        model: data.model,
+        detectedGender,
         headline: data.coach.headline || '',
         summary: data.coach.summary || '',
         strengths: Array.isArray(data.coach.strengths) ? data.coach.strengths : [],
         focusAreas: Array.isArray(data.coach.focusAreas) ? data.coach.focusAreas : [],
-        recommendations: Array.isArray(data.coach.recommendations)
-          ? data.coach.recommendations
-          : undefined,
+        recommendations: Array.isArray(data.coach.recommendations) ? data.coach.recommendations : undefined,
       };
 
+      const calibrated = applyGenderCalibration(scan, detectedGender, 'ai');
       const mergedRecs: RecommendationCard[] =
         coach.recommendations && coach.recommendations.length >= 3
           ? coach.recommendations.slice(0, 4).map((r, idx) => ({
@@ -174,16 +206,25 @@ export default function App() {
               category: r.category || 'grooming',
               title: r.title,
               description: r.description,
-              steps: Array.isArray(r.steps) && r.steps.length > 0 ? r.steps : scan.recommendations[idx]?.steps ?? [],
+              steps:
+                Array.isArray(r.steps) && r.steps.length > 0
+                  ? r.steps
+                  : calibrated.recommendations[idx]?.steps ?? [],
               accentColor: CATEGORY_ACCENT[r.category] || '#f97316',
             }))
-          : scan.recommendations;
+          : calibrated.recommendations;
 
-      const updated: ScanResult = { ...scan, aiCoach: coach, recommendations: mergedRecs };
+      const updated: ScanResult = { ...calibrated, aiCoach: coach, recommendations: mergedRecs };
       setCurrentScan((prev) => (prev?.id === scan.id ? updated : prev));
       setHistory(saveScanToHistory(updated));
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI Coach sedang sibuk.');
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : isId
+            ? 'Koneksi ke GlowMax AI terputus. Cek internet lalu coba lagi.'
+            : 'Unable to reach GlowMax AI. Check your connection and retry.',
+      );
     } finally {
       setAiLoading(false);
     }
@@ -194,12 +235,13 @@ export default function App() {
     setScanError(null);
     setAiError(null);
     try {
-      const result = await analyzeFaceImage(source, settings.gender, settings.lang);
+      const { result, rawLandmarks, skin } = await analyzeFaceImage(source, lang);
+      activeArtifactsRef.current = { scanId: result.id, rawLandmarks, skin };
       stopCamera();
       setCurrentScan(result);
-      setSlideIndex(1); // Land straight on "your ratings" for instant wow-factor (slide 0 is "your scan")
+      setSlideIndex(1);
       setHistory(saveScanToHistory(result));
-      void requestAiCoach(result);
+      void requestCloudAi(result);
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Gagal menganalisis foto.');
     } finally {
@@ -277,10 +319,13 @@ export default function App() {
   }
 
   const slideTitles = ['your scan', 'your ratings', 'your analysis', 'your recommendations'];
+  const isNativeApp =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   return (
     <div className="app-frame">
-      {/* Top Bar */}
+      {/* Top Bar (Clean & Private — no AI settings exposed) */}
       <header className="topbar">
         <button
           className="brand"
@@ -296,10 +341,10 @@ export default function App() {
         <div className="topbar-actions">
           <button
             className="icon-btn"
-            onClick={() => setSettings((s) => ({ ...s, lang: s.lang === 'id' ? 'en' : 'id' }))}
+            onClick={() => setLang((l) => (l === 'id' ? 'en' : 'id'))}
             title="Switch Language"
           >
-            {settings.lang.toUpperCase()}
+            {lang.toUpperCase()}
           </button>
           <button
             className="icon-btn"
@@ -309,17 +354,10 @@ export default function App() {
             <History size={16} />
             {history.length > 0 && <span>{history.length}</span>}
           </button>
-          <button
-            className="icon-btn"
-            onClick={() => setShowSettings(true)}
-            title={isId ? 'Pengaturan AI' : 'AI Settings'}
-          >
-            <Settings size={16} />
-          </button>
         </div>
       </header>
 
-      {/* Main View: Home Scanner OR 4-Slide Results */}
+      {/* Main View */}
       {!currentScan ? (
         <main>
           <div className="hero-header">
@@ -328,24 +366,9 @@ export default function App() {
             </h1>
             <p className="hero-sub">
               {isId
-                ? 'Ukur proporsi wajah 478-titik secara instan di perangkat + saran personal AI Coach gratis.'
-                : 'Instant 478-point on-device facial geometry + personalized free AI Vision coaching.'}
+                ? 'Deteksi otomatis profil wajah 478-titik + rekomendasi personal langsung oleh GlowMax AI.'
+                : 'Automatic 478-point facial profiling + personalized coaching powered by GlowMax AI.'}
             </p>
-          </div>
-
-          <div className="segmented" role="tablist" aria-label="Profile Mode">
-            <button
-              className={`seg-btn ${settings.gender === 'male' ? 'active' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, gender: 'male' }))}
-            >
-              {isId ? 'Mode Pria' : 'Male'}
-            </button>
-            <button
-              className={`seg-btn ${settings.gender === 'female' ? 'active' : ''}`}
-              onClick={() => setSettings((s) => ({ ...s, gender: 'female' }))}
-            >
-              {isId ? 'Mode Wanita' : 'Female'}
-            </button>
           </div>
 
           <div className="scanner-box">
@@ -364,8 +387,8 @@ export default function App() {
                 <h3>{isId ? 'Ambil atau Upload Selfie Depan' : 'Take or Upload a Front Selfie'}</h3>
                 <p>
                   {isId
-                    ? 'Hadap lurus ke kamera, ekspresi netral, pencahayaan merata tanpa kacamata.'
-                    : 'Face forward with a neutral expression in even lighting without glasses.'}
+                    ? 'Hadap lurus ke kamera, ekspresi netral, pencahayaan merata. Profil pria/wanita terdeteksi otomatis.'
+                    : 'Face forward with a neutral expression in even lighting. Male/female profile is detected automatically.'}
                 </p>
               </div>
             )}
@@ -373,9 +396,9 @@ export default function App() {
             {scanning && (
               <div className="scan-loader">
                 <div className="spinner" />
-                <strong>{isId ? 'Memetakan 478 titik wajah...' : 'Mapping 478 facial landmarks...'}</strong>
+                <strong>{isId ? 'Memindai 478 titik wajah...' : 'Scanning 478 facial landmarks...'}</strong>
                 <span style={{ fontSize: 12.5, color: '#94a3b8' }}>
-                  {isId ? 'Berjalan langsung di perangkatmu' : 'Running locally on your device'}
+                  {isId ? 'Auto-detect profil & menghubungkan GlowMax AI' : 'Auto-detecting profile & connecting GlowMax AI'}
                 </span>
               </div>
             )}
@@ -423,24 +446,20 @@ export default function App() {
 
           <div className="trust-row">
             <span className="trust-pill">
-              <ShieldCheck size={13} color="#22c55e" />
-              {isId ? 'Tanpa Paywall' : 'No Paywall'}
-            </span>
-            <span className="trust-pill">
-              <ScanFace size={13} color="#38bdf8" />
-              MediaPipe 478-pt
+              <UserCheck size={13} color="#22c55e" />
+              {isId ? 'Auto-Detect Pria/Wanita' : 'Auto Gender Detect'}
             </span>
             <span className="trust-pill">
               <Sparkles size={13} color="#f97316" />
-              {hasServerKey || settings.customApiKey
-                ? 'OpenRouter AI Aktif'
-                : isId
-                  ? 'Mode Lokal Gratis'
-                  : 'Free On-Device'}
+              GlowMax AI
+            </span>
+            <span className="trust-pill">
+              <ShieldCheck size={13} color="#38bdf8" />
+              {isId ? 'Tanpa Paywall' : 'Free Access'}
             </span>
           </div>
 
-          {typeof window !== 'undefined' && !(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() && (
+          {!isNativeApp && (
             <a
               href={APK_DOWNLOAD_URL}
               target="_blank"
@@ -479,6 +498,22 @@ export default function App() {
             >
               <ChevronRight size={18} />
             </button>
+          </div>
+
+          {/* Subtle Auto-Detected Profile Strip */}
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <span className="trust-pill" style={{ gap: 6 }}>
+              <UserCheck size={13} color="#22c55e" />
+              {isId ? 'Terdeteksi:' : 'Detected:'}{' '}
+              <strong style={{ color: '#fff' }}>
+                {currentScan.gender === 'male' ? (isId ? 'Pria' : 'Male') : isId ? 'Wanita' : 'Female'}
+              </strong>
+              {aiLoading && (
+                <span style={{ color: '#fdba74' }}>
+                  • {isId ? 'Menyempurnakan AI...' : 'Refining AI...'}
+                </span>
+              )}
+            </span>
           </div>
 
           <div className="slide-body">
@@ -552,7 +587,8 @@ export default function App() {
                         : 'Geometry Mesh: OFF'}
                   </button>
                   <span style={{ fontSize: 12, color: '#94a3b8' }}>
-                    {isId ? 'Simetri' : 'Symmetry'}: <strong style={{ color: '#fff' }}>{currentScan.scores.symmetry}</strong>
+                    {isId ? 'Simetri' : 'Symmetry'}:{' '}
+                    <strong style={{ color: '#fff' }}>{currentScan.scores.symmetry}</strong>
                   </span>
                 </div>
 
@@ -635,61 +671,63 @@ export default function App() {
               </>
             )}
 
-            {/* SLIDE 3: your recommendations + AI Coach */}
+            {/* SLIDE 3: your recommendations + Private GlowMax AI */}
             {slideIndex === 3 && (
               <>
-                {(aiLoading || currentScan.aiCoach || aiError) && (
-                  <div className="ai-coach-card">
-                    <div className="ai-coach-top">
-                      <span className="ai-badge">
-                        <Sparkles size={13} />
-                        {currentScan.aiCoach
-                          ? `GlowMax AI • ${currentScan.aiCoach.model.split('/').pop()?.replace(':free', '')}`
-                          : 'GlowMax AI Vision Coach'}
-                      </span>
-                      {!aiLoading && (
-                        <button
-                          className="small-btn"
-                          onClick={() => void requestAiCoach(currentScan)}
-                          title="Regenerate AI Coach"
-                        >
-                          <RefreshCw size={12} />
-                        </button>
-                      )}
-                    </div>
-
-                    {aiLoading ? (
-                      <p className="ai-summary">
-                        {isId
-                          ? 'AI Vision sedang membaca fotomu & meracik saran personal gratis via OpenRouter...'
-                          : 'AI Vision is reviewing your photo & tailoring coaching via OpenRouter...'}
-                      </p>
-                    ) : currentScan.aiCoach ? (
-                      <>
-                        <p className="ai-headline">{currentScan.aiCoach.headline}</p>
-                        <p className="ai-summary">{currentScan.aiCoach.summary}</p>
-                        {currentScan.aiCoach.strengths.length > 0 && (
-                          <div className="ai-tags">
-                            {currentScan.aiCoach.strengths.slice(0, 3).map((s, i) => (
-                              <span key={i} className="ai-tag">
-                                ✦ {s}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <p className="ai-summary" style={{ color: '#fde68a' }}>
-                        {aiError}
-                      </p>
+                <div className="ai-coach-card">
+                  <div className="ai-coach-top">
+                    <span className="ai-badge">
+                      <Sparkles size={13} />
+                      GlowMax AI Engine
+                    </span>
+                    {!aiLoading && (
+                      <button
+                        className="small-btn"
+                        onClick={() => void requestCloudAi(currentScan)}
+                        title="Refresh GlowMax AI"
+                      >
+                        <RefreshCw size={12} />
+                      </button>
                     )}
                   </div>
-                )}
+
+                  {aiLoading ? (
+                    <p className="ai-summary">
+                      {isId
+                        ? 'GlowMax AI sedang menganalisis fotomu secara online & menyusun saran personal...'
+                        : 'GlowMax AI is analyzing your photo online & tailoring your routine...'}
+                    </p>
+                  ) : currentScan.aiCoach ? (
+                    <>
+                      <p className="ai-headline">{currentScan.aiCoach.headline}</p>
+                      <p className="ai-summary">{currentScan.aiCoach.summary}</p>
+                      {currentScan.aiCoach.strengths.length > 0 && (
+                        <div className="ai-tags">
+                          {currentScan.aiCoach.strengths.slice(0, 3).map((s, i) => (
+                            <span key={i} className="ai-tag">
+                              ✦ {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="ai-summary" style={{ color: '#fde68a' }}>
+                      {aiError ||
+                        (isId
+                          ? 'Ketuk tombol muat ulang untuk menyambungkan ke GlowMax AI.'
+                          : 'Tap refresh to connect to GlowMax AI.')}
+                    </p>
+                  )}
+                </div>
 
                 <div className="rec-stack">
                   {currentScan.recommendations.map((rec) => (
                     <button key={rec.id} className="rec-card" onClick={() => setActiveRec(rec)}>
-                      <span className="rec-dot" style={{ backgroundColor: rec.accentColor, color: rec.accentColor }} />
+                      <span
+                        className="rec-dot"
+                        style={{ backgroundColor: rec.accentColor, color: rec.accentColor }}
+                      />
                       <div className="rec-text">
                         <h4 className="rec-title">{rec.title}</h4>
                         <p className="rec-desc">{rec.description}</p>
@@ -712,7 +750,6 @@ export default function App() {
             )}
           </div>
 
-          {/* 4 Pagination Dots */}
           <div className="dots-row" role="tablist" aria-label="Result slides">
             {slideTitles.map((title, idx) => (
               <button
@@ -793,7 +830,8 @@ export default function App() {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}{' '}
-                      • {item.analysis.faceShape}
+                      • {item.gender === 'male' ? (isId ? 'Pria' : 'Male') : isId ? 'Wanita' : 'Female'} •{' '}
+                      {item.analysis.faceShape}
                     </div>
                   </div>
                   <button
@@ -816,69 +854,6 @@ export default function App() {
                 </div>
               ))
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Settings Modal */}
-      {showSettings && (
-        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>{isId ? 'Pengaturan AI & Bahasa' : 'AI & App Settings'}</h3>
-              <button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="Close">
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="trust-pill" style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px' }}>
-              <ShieldCheck size={15} color={hasServerKey ? '#22c55e' : '#94a3b8'} />
-              <span>
-                {hasServerKey
-                  ? isId
-                    ? 'Server Proxy OpenRouter aktif (.env.local aman di sisi server)'
-                    : 'Local OpenRouter proxy active (.env.local server-side)'
-                  : isId
-                    ? 'Belum ada key di server — kamu bisa isi key OpenRouter sendiri di bawah'
-                    : 'No server key detected — optionally enter your OpenRouter key below'}
-              </span>
-            </div>
-
-            <label className="field-label">
-              {isId ? 'Model Vision Gratis (OpenRouter)' : 'Free Vision Model (OpenRouter)'}
-            </label>
-            <select
-              className="text-input"
-              value={settings.preferredModel}
-              onChange={(e) => setSettings((s) => ({ ...s, preferredModel: e.target.value }))}
-            >
-              {FREE_MODEL_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-
-            <label className="field-label">
-              {isId
-                ? 'Override OpenRouter API Key (opsional — kosongkan untuk pakai .env.local)'
-                : 'Override OpenRouter API Key (optional — leave blank for server .env.local)'}
-            </label>
-            <input
-              type="password"
-              className="text-input"
-              placeholder="sk-or-v1-..."
-              value={settings.customApiKey}
-              onChange={(e) => setSettings((s) => ({ ...s, customApiKey: e.target.value }))}
-            />
-
-            <button
-              className="btn-primary"
-              style={{ marginTop: 18 }}
-              onClick={() => setShowSettings(false)}
-            >
-              {isId ? 'Simpan' : 'Done'}
-            </button>
           </div>
         </div>
       )}

@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk">
-    <img src="https://img.shields.io/badge/Download_Android_APK-v1.0.0-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+    <img src="https://img.shields.io/badge/Download_Android_APK-v1.1.0-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
   </a>
   &nbsp;
-  <a href="https://raditnare90-lgtm.github.io/GlowMax/">
-    <img src="https://img.shields.io/badge/Launch_Web_App-PWA-f97316?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Launch Web App" />
+  <a href="https://glowmax-eight.vercel.app/">
+    <img src="https://img.shields.io/badge/Launch_Web_App-Live-f97316?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Launch Web App" />
   </a>
 </p>
 
@@ -34,7 +34,7 @@
 <p align="center">
   <a href="https://github.com/raditnare90-lgtm/GlowMax/releases/latest"><strong>Download APK (Releases)</strong></a>
   &nbsp;•&nbsp;
-  <a href="https://raditnare90-lgtm.github.io/GlowMax/"><strong>Live Web App</strong></a>
+  <a href="https://glowmax-eight.vercel.app/"><strong>Live Web App</strong></a>
   &nbsp;•&nbsp;
   <a href="#highlights">Features</a>
   &nbsp;•&nbsp;
@@ -59,8 +59,8 @@
 | **4 Swipeable Result Views** | Minimal dark-mode carousel: `your scan` (with toggleable geometry mesh), `your ratings` (6 color-coded score cards), `your analysis` (6 structural classifications), and `your recommendations`. |
 | **1080×1350 Share Card** | One-tap high-resolution PNG score card generator with native Web Share API support and direct download fallback. |
 | **Actionable Daily Routines** | Interactive styling, skincare, posture, and grooming checklists tailored to your face shape and lowest-scoring metrics, saved locally. |
-| **Optional AI Vision Coach** | Server-side proxy (`/api/ai-coach`) supporting free vision models on OpenRouter with automatic model fallback — API keys stay server-side in `.env.local`. |
-| **Inclusive & Bilingual** | Supports both **Male** (`Masculinity`) and **Female** (`Harmony`) scoring profiles plus instant **Indonesian (`ID`)** and **English (`EN`)** language switching. |
+| **Auto-Detect Profile** | Automatically detects Male (`Masculinity`) or Female (`Harmony`) facial profiles from landmark geometry and online Vision AI with zero manual setup. |
+| **Private GlowMax Cloud AI** | Connects seamlessly to GlowMax's private serverless vision engine for personalized grooming, styling, and skincare guidance — zero API keys on the client. |
 
 ---
 
@@ -79,9 +79,9 @@ Camera / Gallery Photo
                    │ (< 1s, 100% private)
         ┌──────────┴──────────┐
         ▼                     ▼
-  4-Slide Dark UI      Optional Local Proxy
-  & PNG Share Card     POST /api/ai-coach
-  & Local History      (OpenRouter Free Vision)
+  4-Slide Dark UI      Private Cloud API
+  & PNG Share Card     POST /api/analyze
+  & Local History      (GlowMax AI Engine)
 ```
 
 ---
@@ -99,17 +99,13 @@ cd glowmax
 npm install
 ```
 
-*(Optional)* Enable AI Vision Coach by copying `.env.example` to `.env.local` and adding your OpenRouter API key:
+*(Optional for self-hosting)* Configure server-side AI credentials in `.env.local` (see `.env.example`):
 
 ```bash
 cp .env.example .env.local
 ```
 
-```env
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-```
-
-> Without an API key, GlowMax still runs 100% of its 478-point facial scan, score breakdown, geometry overlay, share cards, routines, and progress history locally.
+> All 478-point facial scans, score cards, routines, and progress tracking also run on-device; online GlowMax AI features connect to the private cloud backend automatically.
 
 ### Run Development Server
 
