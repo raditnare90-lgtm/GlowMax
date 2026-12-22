@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Download,
   History,
   RefreshCw,
   ScanFace,
@@ -29,6 +30,9 @@ import {
   saveSettings,
   type StoredSettings,
 } from './engine/storage';
+
+const APK_DOWNLOAD_URL =
+  'https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk';
 
 const FREE_MODEL_OPTIONS = [
   { id: 'google/gemma-4-26b-a4b-it:free', label: 'Google Gemma 4 26B Vision (Free)' },
@@ -435,6 +439,19 @@ export default function App() {
                   : 'Free On-Device'}
             </span>
           </div>
+
+          {typeof window !== 'undefined' && !(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() && (
+            <a
+              href={APK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary"
+              style={{ marginTop: 14, textDecoration: 'none' }}
+            >
+              <Download size={16} color="#22c55e" />
+              {isId ? 'Unduh APK Android (Gratis)' : 'Download Android APK (Free)'}
+            </a>
+          )}
 
           <p className="disclaimer">
             {isId

@@ -3,30 +3,51 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk">
+    <img src="https://img.shields.io/badge/Download_Android_APK-v1.0.0-22c55e?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+  </a>
+  &nbsp;
+  <a href="https://raditnare90-lgtm.github.io/GlowMax/">
+    <img src="https://img.shields.io/badge/Launch_Web_App-PWA-f97316?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Launch Web App" />
+  </a>
+</p>
+
+<p align="center">
   <a href="https://github.com/raditnare90-lgtm/GlowMax/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/raditnare90-lgtm/glowmax/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" />
+    <img src="https://img.shields.io/github/actions/workflow/status/raditnare90-lgtm/GlowMax/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" />
+  </a>
+  <a href="https://github.com/raditnare90-lgtm/GlowMax/actions/workflows/release-apk.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/raditnare90-lgtm/GlowMax/release-apk.yml?branch=main&style=flat-square&label=Android%20APK" alt="Android APK Build" />
   </a>
   <img src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Vite-6-646cff?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/Capacitor-Android-119eff?style=flat-square&logo=capacitor&logoColor=white" alt="Capacitor Android" />
   <img src="https://img.shields.io/badge/MediaPipe-478--pt-22c55e?style=flat-square" alt="MediaPipe 478-pt" />
   <img src="https://img.shields.io/badge/License-MIT-f97316?style=flat-square" alt="MIT License" />
 </p>
 
 <p align="center">
-  <strong>GlowMax</strong> is a fast, privacy-first facial geometry analyzer and daily grooming coach built as a mobile-first dark-mode web app (PWA).<br />
+  <strong>GlowMax</strong> is a fast, privacy-first facial geometry analyzer and daily grooming coach built for Android (APK) and mobile web (PWA).<br />
   Instant 478-point landmark analysis runs directly on your device — zero paywalls, zero stuck scans, and optional Vision AI coaching.
 </p>
 
 <p align="center">
-  <a href="https://raditnare90-lgtm.github.io/GlowMax/"><strong>Live Web App (GitHub Pages)</strong></a>
+  <a href="https://github.com/raditnare90-lgtm/GlowMax/releases/latest"><strong>Download APK (Releases)</strong></a>
+  &nbsp;•&nbsp;
+  <a href="https://raditnare90-lgtm.github.io/GlowMax/"><strong>Live Web App</strong></a>
   &nbsp;•&nbsp;
   <a href="#highlights">Features</a>
   &nbsp;•&nbsp;
-  <a href="#getting-started">Quick Start</a>
-  &nbsp;•&nbsp;
-  <a href="#architecture">Architecture</a>
+  <a href="#getting-started">Build from Source</a>
 </p>
+
+---
+
+## Download Android APK
+
+1. Tap **[Download Android APK (`GlowMax-android.apk`)](https://github.com/raditnare90-lgtm/GlowMax/releases/latest/download/GlowMax-android.apk)** *(or open [GitHub Releases](https://github.com/raditnare90-lgtm/GlowMax/releases))*.
+2. Open the downloaded `.apk` on Android 8.0+ and allow installation from your browser if prompted.
+3. Launch **GlowMax** — runs directly on-device with camera & gallery support.
 
 ---
 
